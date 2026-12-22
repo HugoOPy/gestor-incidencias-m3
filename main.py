@@ -14,6 +14,8 @@ import service
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("tickets")
 
+Priority = Literal["low", "normal", "high"]
+
 @asynccontextmanager
 async def lifespan(app):
     migrate()
@@ -25,11 +27,13 @@ bearer = HTTPBearer(auto_error=False)
 class TicketIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=120)]
+    priority: Priority = "normal"
 
 class TicketOut(BaseModel):
     id: int
     title: str
     status: Literal["open", "closed"]
+    priority: Priority
 
 def role(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
     if credentials:
@@ -61,8 +65,8 @@ def health():
     return {"status": "ok"}
 
 @app.get("/tickets", response_model=list[TicketOut], dependencies=[Depends(role)])
-def list_tickets():
-    return service.list_tickets()
+def list_tickets(priority: Priority | None = None):
+    return service.list_tickets(priority)
 
 @app.get("/tickets/{ticket_id}", response_model=TicketOut, dependencies=[Depends(role)])
 def get_ticket(ticket_id: int):
@@ -70,13 +74,13 @@ def get_ticket(ticket_id: int):
 
 @app.post("/tickets", status_code=201, response_model=TicketOut, dependencies=[Depends(admin)])
 def create_ticket(data: TicketIn):
-    ticket = service.create_ticket(data.title)
-    log.info("ticket_created id=%s", ticket["id"])
+    ticket = service.create_ticket(data.title, data.priority)
+    log.info("ticket_created id=%s priority=%s", ticket["id"], ticket["priority"])
     return ticket
 
 @app.put("/tickets/{ticket_id}", response_model=TicketOut, dependencies=[Depends(admin)])
 def update_ticket(ticket_id: int, data: TicketIn):
-    return service.update_ticket(ticket_id, data.title)
+    return service.update_ticket(ticket_id, data.title, data.priority)
 
 @app.patch("/tickets/{ticket_id}/close", response_model=TicketOut, dependencies=[Depends(admin)])
 def close_ticket(ticket_id: int):
